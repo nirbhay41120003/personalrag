@@ -8,6 +8,9 @@ uvicorn[standard]>=0.24.0
 pydantic>=2.0.0
 requests>=2.31.0
 
+# Hugging Face
+huggingface-hub>=0.17.0
+
 # Pinecone
 pinecone-client>=3.0.0
 
