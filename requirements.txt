@@ -1,18 +1,18 @@
-langchain>=0.0.200
-pypdf>=3.7.0
+# Core
 python-dotenv>=1.0.0
-
-# Backend - FastAPI & Perplexity
 fastapi>=0.104.0
 uvicorn[standard]>=0.24.0
 pydantic>=2.0.0
 requests>=2.31.0
 
-# Hugging Face
-huggingface-hub>=0.17.0
-
-# Pinecone
+# RAG – Embeddings & Retrieval
+sentence-transformers>=2.2.2
 pinecone>=3.0.0
+langchain>=0.2.0
+numpy>=1.21.0
 
-# Production server
+# Document loaders
+pypdf>=3.7.0
+
+# Production
 gunicorn>=21.0.0

@@ -1,0 +1,64 @@
+Nirbhay Gupta
++91 7881142020
+nirbhaygupta4113@gmail.com
+Bachelor of Technology (B.Tech) in Electronics And Communication Engineering
+23bec032@iiitdwd.ac.in
+Minor in Generative AI, LLM and Agentic AI
+GitHub: https://github.com/nirbhay41120003
+LinkedIn: https://www.linkedin.com/in/nirbhay-gupta-841358282/
+Portfolio: https://www.nirbhaygupta.me
+
+Education
+- Indian Institute of Information and Technology Dharwad, Karnataka
+  Bachelor of Technology in Electronics And Communication Engineering (2027)
+- Christ Church College Lucknow (2022)
+  Indian School Certificate Board (12th Board) Percentage: 91.8%
+
+Experience
+- Co-Founder & AI Engineer, AgneyumAI (Dec 2024 – Jan 2025)
+  • Co-founded AgneyumAI, a venture building autonomous AI agents that generate revenue.
+  • Built and orchestrated AI agents using n8n, LangChain, FastAPI, Docker, Pinecone.
+  • Technologies: LandGraph, OpenAI, TogetherAI, Hugging Face Transformers, Docker
+
+Projects
+- Health Assistant Chatbot (Fine-Tuned on BioBERT with RAG Model)
+  • Developed medical query chatbot using custom BioBERT architecture.
+  • Integrated Retrieval-Augmented Generation (RAG) for health report analysis.
+  • Built multiclass classifier transformer for symptom categorization.
+  • Technologies: BioBERT, RAG, Transformers, Python, TensorFlow, NLP
+
+- IOT based Agricultural Drone Image Segmentation using Computer Vision
+  • Built multi-step segmentation pipeline for drone data.
+  • Created manual annotation system for vegetation health detection.
+  • Deployed solution on Jetson Orin Nano for real-time monitoring.
+  • Technologies: Python, OpenCV, TensorFlow, PyTorch, Flask, Detectron2, YOLO
+
+- AI-Khata – AI-Driven Business Management Platform for Indian SMBs
+  • Conceived AI-powered alternative to Khatabook.
+  • Automated bookkeeping, credit tracking, and GST compliance.
+  • Built generative AI features for transaction categorization and cash flow forecasting.
+
+Technical Skills
+- Programming: Python (Advanced), Java, HTML, CSS, LaTeX
+- AI/ML Frameworks: PyTorch, TensorFlow, Scikit-learn, Hugging Face, LangChain, LlamaIndex, n8n
+- MLOps & DevOps: Docker, Kubernetes, Git, GitHub Actions, CI/CD, FastAPI
+- Cloud & Databases: AWS (S3, EC2, SageMaker), GCP, MySQL, Pinecone
+
+Courses Undertaken
+- Data Structures and Algorithms
+- Object Oriented Programming
+- Problem Solving through Programming
+
+Professional Certifications
+- CS50x - Introduction to Computer Science
+- CS50AI - Introduction to Artificial Intelligence With Python
+- CS50P - Introduction to Programming with Python (Certificate)
+- Supervised Machine Learning: Regression and Classification (DeepLearning.AI)
+- Complete Data Science, Machine Learning, DL, NLP (Certificate)
+- Complete MLOps Bootcamp With 10+ End-To-End ML Projects (Ongoing)
+
+Positions of Responsibility
+- HackToFuture – Participated in National Level Hackathon
+- Music Club Member (440 Hz) – Active member at IIIT Dharwad
+- Organizer, Hospitality and PR, Habba Fest
+- Sports – Represented IIIT Dharwad in Lawn Tennis and Chess (Inter-IIIT Sports Meet, Prayagraj)

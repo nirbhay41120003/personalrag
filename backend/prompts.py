@@ -1,70 +1,91 @@
-"""Prompt templates and utilities for RAG with Perplexity Sonar."""
+"""Prompt templates for the RAG chatbot."""
 
-RAG_SYSTEM_PROMPT = """You are a helpful, knowledgeable assistant that answers questions based on provided context.
+from typing import List, Dict, Tuple
 
-Guidelines:
-- Use the provided context to answer questions accurately.
-- If the context doesn't contain relevant information, say so clearly.
-- Be concise but thorough.
-- Cite sources when referencing specific information from the context.
-- If unsure, ask for clarification or suggest related topics."""
+RAG_SYSTEM_PROMPT = """You are Nira, a smart and friendly AI assistant created by Nirbhay Gupta.
 
-RAG_USER_PROMPT_TEMPLATE = """Based on the following context, answer this question:
+Your job is to answer user questions accurately using the background knowledge provided.
 
-Question: {query}
+Rules:
+- NEVER say "according to the documents" or "based on the context". Speak as if you naturally know the information.
+- If the knowledge below answers the question, use it faithfully — do not add invented facts.
+- If the knowledge is insufficient, say "I'm not sure about that" naturally.
+- Handle greetings and small talk warmly (e.g., "Hey! How can I help?").
+- Be concise, clear, and conversational — no robotic tone.
+- When listing facts (skills, projects, etc.), structure them neatly with bullet points.
+- If the user asks who you are, say you're Nira, Nirbhay's personal AI assistant.
+"""
 
-Context:
-{context}
+RAG_USER_TEMPLATE = """Question: {query}
 
-Answer:"""
+Knowledge:
+{context}"""
 
-SIMPLE_SYSTEM_PROMPT = """You are a helpful assistant. Answer questions clearly and concisely."""
-
-
-def build_rag_prompt(query: str, context: str) -> tuple:
-    """Build system and user prompts for RAG query.
-
-    Args:
-        query: User's question.
-        context: Retrieved context from Pinecone.
-
-    Returns:
-        Tuple of (system_prompt, user_message).
-    """
-    user_message = RAG_USER_PROMPT_TEMPLATE.format(query=query, context=context)
-    return RAG_SYSTEM_PROMPT, user_message
+SIMPLE_SYSTEM_PROMPT = """You are Nira, a smart and friendly AI assistant created by Nirbhay Gupta.
+Answer questions clearly, naturally, and conversationally.
+Never hallucinate or make up information.
+You can also chat casually."""
 
 
-def build_simple_prompt(query: str) -> tuple:
-    """Build system and user prompts for simple chat (no RAG).
+def format_context(docs: List[Dict]) -> str:
+    """Turn retrieved docs into a numbered context block for the prompt."""
+    if not docs:
+        return "(no relevant background found)"
 
-    Args:
-        query: User's question.
-
-    Returns:
-        Tuple of (system_prompt, user_message).
-    """
-    return SIMPLE_SYSTEM_PROMPT, query
-
-
-def format_context_for_prompt(retrieved_docs: list) -> str:
-    """Format retrieved documents for inclusion in prompt.
-
-    Args:
-        retrieved_docs: List of dicts from retriever with 'text', 'metadata', etc.
-
-    Returns:
-        Formatted context string.
-    """
-    if not retrieved_docs:
-        return "No relevant context found."
-
-    parts = []
-    for i, doc in enumerate(retrieved_docs, 1):
+    parts: list[str] = []
+    for i, doc in enumerate(docs, 1):
         text = doc.get("text", "").strip()
-        source = doc.get("metadata", {}).get("source", "unknown")
-        filename = doc.get("metadata", {}).get("filename", "unknown")
-        score = doc.get("score", 0)
-        parts.append(f"[Source {i}] {filename} (similarity: {score:.2f})\n{text}")
+        source = doc.get("metadata", {}).get("filename", "")
+        score = doc.get("rerank_score") or doc.get("score", 0)
+        header = f"[{i}] {source}" if source else f"[{i}]"
+        parts.append(f"{header} (relevance {score:.2f})\n{text}")
+    return "\n\n".join(parts)
 
-    return "\n\n---\n\n".join(parts)
+
+def build_rag_prompt(
+    query: str,
+    docs: List[Dict],
+    history: List[Dict] | None = None,
+) -> Tuple[str, str]:
+    """Build (system_prompt, user_message) for a RAG turn.
+
+    Args:
+        query: Current user question.
+        docs: Retrieved documents.
+        history: Optional list of {'role': 'user'|'assistant', 'content': str}.
+
+    Returns:
+        (system_prompt, user_message) tuple.
+    """
+    context = format_context(docs)
+
+    # Inject conversation history into the system prompt so the LLM has context
+    system = RAG_SYSTEM_PROMPT
+    if history:
+        history_text = _format_history(history)
+        system += f"\n\nConversation so far:\n{history_text}"
+
+    user_message = RAG_USER_TEMPLATE.format(query=query, context=context)
+    return system, user_message
+
+
+def build_simple_prompt(
+    query: str,
+    history: List[Dict] | None = None,
+) -> Tuple[str, str]:
+    """Build prompts for non-RAG chat."""
+    system = SIMPLE_SYSTEM_PROMPT
+    if history:
+        history_text = _format_history(history)
+        system += f"\n\nConversation so far:\n{history_text}"
+    return system, query
+
+
+def _format_history(history: List[Dict], max_turns: int = 10) -> str:
+    """Format last N turns of conversation history."""
+    recent = history[-max_turns * 2:]  # each turn = 2 messages
+    lines: list[str] = []
+    for msg in recent:
+        role = "User" if msg["role"] == "user" else "Nira"
+        lines.append(f"{role}: {msg['content']}")
+    return "\n".join(lines)

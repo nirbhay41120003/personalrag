@@ -1,7 +1,16 @@
 import axios from 'axios';
 
-// API base URL - adjust if your backend is on a different host/port
+// Point this at your Cloudflare Tunnel URL (or localhost for dev)
 const API_BASE_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000';
+
+// Simple session ID (persisted in sessionStorage so refreshes keep history)
+const SESSION_ID =
+  sessionStorage.getItem('rag_session') ||
+  (() => {
+    const id = crypto.randomUUID();
+    sessionStorage.setItem('rag_session', id);
+    return id;
+  })();
 
 const api = axios.create({
   baseURL: API_BASE_URL,
@@ -9,75 +18,44 @@ const api = axios.create({
 });
 
 /**
- * Chat with the RAG system
- * @param {string} query - User query
- * @param {boolean} useRag - Whether to use RAG context (default: true)
- * @param {number} topK - Number of context chunks to retrieve (default: 5)
- * @returns {Promise<Object>} Response with answer and context
+ * Chat with RAG (includes session_id for conversation memory).
  */
 export const chatWithRAG = async (query, useRag = true, topK = 5) => {
-  try {
-    const response = await api.post('/chat', {
-      query,
-      use_rag: useRag,
-      top_k: topK,
-    });
-    return response.data;
-  } catch (error) {
-    console.error('Chat API error:', error);
-    throw error;
-  }
+  const response = await api.post('/chat', {
+    query,
+    use_rag: useRag,
+    top_k: topK,
+    session_id: SESSION_ID,
+  });
+  return response.data;
 };
 
 /**
- * Retrieve context documents for a query (without calling LLM)
- * @param {string} query - User query
- * @param {number} topK - Number of documents to retrieve
- * @returns {Promise<Object>} Retrieved documents
+ * Retrieve context only (no LLM call).
  */
 export const retrieveContext = async (query, topK = 5) => {
-  try {
-    const response = await api.post('/retrieve', {
-      query,
-      use_rag: true,
-      top_k: topK,
-    });
-    return response.data;
-  } catch (error) {
-    console.error('Retrieve API error:', error);
-    throw error;
-  }
+  const response = await api.post('/retrieve', {
+    query,
+    use_rag: true,
+    top_k: topK,
+  });
+  return response.data;
 };
 
 /**
- * Query without RAG (direct Perplexity call)
- * @param {string} query - User query
- * @returns {Promise<Object>} Response from Perplexity
+ * Clear server-side conversation memory.
  */
-export const queryWithoutRAG = async (query) => {
-  try {
-    const response = await api.post('/query-without-rag', {
-      query,
-    });
-    return response.data;
-  } catch (error) {
-    console.error('Query without RAG error:', error);
-    throw error;
-  }
+export const clearHistory = async () => {
+  const response = await api.post(`/clear-history?session_id=${SESSION_ID}`);
+  return response.data;
 };
 
 /**
- * Health check
- * @returns {Promise<Object>} Health status
+ * Health check.
  */
 export const healthCheck = async () => {
-  try {
-    const response = await api.get('/health');
-    return response.data;
-  } catch (error) {
-    console.error('Health check error:', error);
-    throw error;
-  }
+  const response = await api.get('/health');
+  return response.data;
 };
 
 export default api;

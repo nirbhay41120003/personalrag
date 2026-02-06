@@ -1,0 +1,15 @@
+Nirbhay Gupta is working on a Startup Named Kaaro(Agneyum) where
+So we built this app for small business to manage their accounting and CRM with advanced ai features 
+
+Most small business owners in India use multiple disconnected tools for billing, inventory, CRM, and accounting — which creates chaos and zero visibility into their finances. So, we built KAROO to bring everything into one intelligent platform.
+
+KAROO uses **AI-powered automation** for accounting, inventory tracking, report generation, and CRM. Our **multilingual AI assistant** helps business owners manage tasks, answer customer queries, and even give data-driven insights — all through a simple chat interface.
+
+We’ve integrated **smart CRM automation**, **real-time inventory management**, **auto GST invoicing**, **analytics dashboards**, and a **social media toolkit** — so users can handle operations, marketing, and finances in one place.
+
+Technically, KAROO is built on a **React-Native frontend**, **Node.js backend**, and integrates with **AI APIs for NLP and predictive analytics**.
+
+In short — KAROO simplifies business management through intelligent automation and transparency, helping India’s SMBs focus on growth, not paperwork.”
+also we were in top 25 business startup in hp dreams unlocked season1, we also got accepted in YouthAI india ai mission in ai for society
+
+we got Rejected by gradcapital but was selected for the first two round

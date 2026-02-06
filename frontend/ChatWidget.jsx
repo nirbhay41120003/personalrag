@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from 'react';
-import { chatWithRAG, queryWithoutRAG } from './api';
+import { chatWithRAG, clearHistory as clearServerHistory } from './api';
 import './ChatWidget.css';
 
 export default function ChatWidget() {
@@ -40,11 +40,7 @@ export default function ChatWidget() {
 
     try {
       let response;
-      if (useRag) {
-        response = await chatWithRAG(input, true, topK);
-      } else {
-        response = await queryWithoutRAG(input);
-      }
+      response = await chatWithRAG(input, useRag, topK);
 
       // Store context for display
       if (response.context_used) {
@@ -79,7 +75,7 @@ export default function ChatWidget() {
     }
   };
 
-  const clearHistory = () => {
+  const clearChat = async () => {
     setMessages([
       {
         id: 1,
@@ -89,6 +85,12 @@ export default function ChatWidget() {
       },
     ]);
     setLastContext(null);
+    // Also clear server-side conversation memory
+    try {
+      await clearServerHistory();
+    } catch (_) {
+      // ignore — clearing local is enough
+    }
   };
 
   return (
@@ -166,7 +168,7 @@ export default function ChatWidget() {
             {showContext ? '📖 Hide' : '📖 Show'} Context
           </button>
         )}
-        <button className="clear-btn" onClick={clearHistory}>
+        <button className="clear-btn" onClick={clearChat}>
           🗑️ Clear
         </button>
       </div>

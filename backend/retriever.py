@@ -1,115 +1,121 @@
-"""Retriever module: Query Pinecone and return context for RAG."""
+"""Retriever: semantic search + optional cross-encoder reranking.
+
+CRITICAL FIX: Uses the SAME local SentenceTransformer model that was used
+during ingestion, instead of the HF Inference API (which produced different
+embeddings and caused poor retrieval quality).
+"""
 
 import os
 import logging
 from typing import List, Dict, Optional
 
-from huggingface_hub import InferenceClient
+from sentence_transformers import SentenceTransformer, CrossEncoder
 from pinecone import Pinecone
+
+from backend.config import (
+    PINECONE_API_KEY,
+    EMBEDDING_MODEL_NAME,
+    SCORE_THRESHOLD,
+    RERANK_ENABLED,
+    RERANK_MODEL,
+    RERANK_TOP_N,
+)
 
 logger = logging.getLogger(__name__)
 
 
 class PineconeRetriever:
-    """Retrieve documents from Pinecone index using semantic search via HF API."""
+    """Retrieve + rerank documents from Pinecone."""
 
     def __init__(
         self,
         index_name: str,
         api_key: Optional[str] = None,
-        hf_token: Optional[str] = None,
     ):
-        """Initialize retriever with Pinecone index and HF embedding API.
-
-        Args:
-            index_name: Name of the Pinecone index to query.
-            api_key: Pinecone API key (defaults to PINECONE_API_KEY env var).
-            hf_token: HF API token (defaults to HF_API_TOKEN env var).
-        """
         self.index_name = index_name
-        self.api_key = api_key or os.getenv("PINECONE_API_KEY")
-        self.hf_token = hf_token or os.getenv("HF_API_TOKEN")
+        api_key = api_key or PINECONE_API_KEY
+        if not api_key:
+            raise ValueError("PINECONE_API_KEY required.")
 
-        if not self.api_key:
-            raise ValueError("Pinecone API key is required (PINECONE_API_KEY or api_key arg).")
-        if not self.hf_token:
-            raise ValueError("HF API token is required (HF_API_TOKEN or hf_token arg).")
-
-        self.pc = Pinecone(api_key=self.api_key)
+        # Pinecone client
+        self.pc = Pinecone(api_key=api_key)
         self.index = self.pc.Index(index_name)
-        self.hf_client = InferenceClient(api_key=self.hf_token)
+
+        # Same embedding model used at ingest time
+        logger.info("Loading embedding model: %s", EMBEDDING_MODEL_NAME)
+        self.embed_model = SentenceTransformer(EMBEDDING_MODEL_NAME, device="cpu")
+
+        # Cross-encoder for reranking (lightweight, ~22 MB)
+        self.reranker: Optional[CrossEncoder] = None
+        if RERANK_ENABLED:
+            logger.info("Loading rerank model: %s", RERANK_MODEL)
+            self.reranker = CrossEncoder(RERANK_MODEL, device="cpu")
+
+    # ── Embed ─────────────────────────────────────────────────────────────────
 
     def _embed_query(self, query: str) -> List[float]:
-        """Embed query using HF Inference API via huggingface_hub library."""
-        try:
-            # Use the InferenceClient for feature extraction
-            embedding = self.hf_client.feature_extraction(
-                text=query,
-                model="sentence-transformers/all-MiniLM-L6-v2"
-            )
-            # Convert numpy array to list if needed
-            if hasattr(embedding, 'tolist'):
-                embedding = embedding.tolist()
-            return embedding
-        except Exception as e:
-            logger.error("HF embedding error: %s", e)
-            raise
+        """Embed query with the SAME model used during ingestion."""
+        vec = self.embed_model.encode(
+            query,
+            convert_to_tensor=False,
+            normalize_embeddings=True,
+        )
+        return vec.tolist()
+
+    # ── Retrieve ──────────────────────────────────────────────────────────────
 
     def retrieve(
         self,
         query: str,
         top_k: int = 5,
-        include_metadata: bool = True,
+        score_threshold: Optional[float] = None,
     ) -> List[Dict]:
-        """Retrieve top-k most similar documents for a query.
+        """Retrieve top-k docs, filter by score, optionally rerank.
 
         Args:
-            query: User query string.
-            top_k: Number of top results to return.
-            include_metadata: Whether to include metadata in results.
+            query: User question.
+            top_k: Candidates to fetch from Pinecone (before reranking).
+            score_threshold: Minimum cosine similarity (default from config).
 
         Returns:
-            List of dicts: {'text': str, 'metadata': {...}, 'score': float, 'id': str}
+            List of {'id', 'score', 'text', 'metadata'} dicts.
         """
-        # Embed the query
-        query_vector = self._embed_query(query)
+        threshold = score_threshold if score_threshold is not None else SCORE_THRESHOLD
+        # Fetch more candidates when reranking so the reranker has options
+        fetch_k = top_k * 2 if self.reranker else top_k
 
-        # Query Pinecone
+        query_vec = self._embed_query(query)
+
         results = self.index.query(
-            vector=query_vector,
-            top_k=top_k,
-            include_metadata=include_metadata,
+            vector=query_vec,
+            top_k=fetch_k,
+            include_metadata=True,
         )
 
-        # Format results
-        retrieved = []
+        docs: List[Dict] = []
         for match in results.get("matches", []):
-            item = {
+            score = match.get("score", 0)
+            if score < threshold:
+                continue
+            docs.append({
                 "id": match.get("id"),
-                "score": match.get("score"),
+                "score": round(score, 4),
                 "text": match.get("metadata", {}).get("text", ""),
                 "metadata": match.get("metadata", {}),
-            }
-            retrieved.append(item)
+            })
 
-        return retrieved
+        if not docs:
+            logger.info("No docs above threshold %.2f for query: %s", threshold, query[:80])
+            return []
 
-    def retrieve_as_context(self, query: str, top_k: int = 5) -> str:
-        """Retrieve documents and format as context string for LLM.
+        # ── Rerank ────────────────────────────────────────────────────────────
+        if self.reranker and len(docs) > 1:
+            pairs = [(query, d["text"]) for d in docs]
+            rerank_scores = self.reranker.predict(pairs)
+            for doc, rs in zip(docs, rerank_scores):
+                doc["rerank_score"] = round(float(rs), 4)
+            docs.sort(key=lambda d: d["rerank_score"], reverse=True)
+            docs = docs[:RERANK_TOP_N]
+            logger.info("Reranked %d → %d docs", len(pairs), len(docs))
 
-        Args:
-            query: User query string.
-            top_k: Number of documents to retrieve.
-
-        Returns:
-            Formatted context string with retrieved chunks.
-        """
-        docs = self.retrieve(query, top_k=top_k)
-        context_parts = []
-        for i, doc in enumerate(docs, 1):
-            text = doc.get("text", "").strip()
-            source = doc.get("metadata", {}).get("source", "unknown")
-            score = doc.get("score", 0)
-            context_parts.append(f"[Chunk {i}] (source: {source}, similarity: {score:.2f})\n{text}")
-
-        return "\n\n".join(context_parts)
+        return docs

@@ -1,0 +1,7 @@
+Nirbhay Gupta Built Many Project Including the one you are chatting with 
+and others 
+one of it is HealthAssistant Chatbot where he did
+- I **fine-tuned BioBERT** — a version of BERT trained specifically on **biomedical text** — so the model could understand **medical terminology and context** better.
+- I integrated a **RAG (Retrieval-Augmented Generation)** pipeline, which means the chatbot first **retrieves relevant medical documents or reports** and then uses a **language model to generate accurate answers** based on those.
+for example if the user have multiple reports from the past they can upload it and it will be relevant for the chatbot for future reference
+- I also created a **multiclass classifier** that categorizes user symptoms into possible conditions or departments (like cardiology, dermatology, etc.).

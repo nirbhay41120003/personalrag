@@ -1,29 +1,68 @@
-"""FastAPI backend for RAG system with Perplexity Sonar LLM."""
+"""FastAPI backend for Personal RAG — Perplexity Sonar + Pinecone + Reranking."""
 
-import os
 import logging
-from typing import Optional
-from dotenv import load_dotenv
+from contextlib import asynccontextmanager
+from typing import Optional, List, Dict
+from collections import defaultdict
 
 import requests
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 
-# Load environment variables from .env file
-load_dotenv()
-
+from backend.config import (
+    PERPLEXITY_API_KEY,
+    PERPLEXITY_API_URL,
+    PERPLEXITY_MODEL,
+    PINECONE_INDEX,
+    LLM_TEMPERATURE,
+    LLM_MAX_TOKENS,
+    MAX_CONVERSATION_TURNS,
+    ALLOWED_ORIGINS,
+    HOST,
+    PORT,
+)
 from backend.retriever import PineconeRetriever
-from backend.prompts import build_rag_prompt, format_context_for_prompt, build_simple_prompt
+from backend.prompts import build_rag_prompt, build_simple_prompt
 
-# Setup logging
-logging.basicConfig(level=logging.INFO)
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
 logger = logging.getLogger(__name__)
 
-# FastAPI app
-app = FastAPI(title="Personal RAG", version="1.0.0")
+# ── Globals ───────────────────────────────────────────────────────────────────
 
-# CORS middleware for frontend access
+_retriever: Optional[PineconeRetriever] = None
+
+# Simple in-memory conversation store  {session_id: [messages]}
+_conversations: Dict[str, List[Dict]] = defaultdict(list)
+
+
+def get_retriever() -> PineconeRetriever:
+    global _retriever
+    if _retriever is None:
+        _retriever = PineconeRetriever(index_name=PINECONE_INDEX)
+        logger.info("Initialized retriever on index: %s", PINECONE_INDEX)
+    return _retriever
+
+
+# ── Lifespan: preload models at startup ───────────────────────────────────────
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Pre-load embedding + reranker models so the first request is fast."""
+    logger.info("Preloading models...")
+    get_retriever()
+    logger.info("Models ready. Server accepting requests.")
+    yield
+    logger.info("Shutting down.")
+
+
+# ── App ───────────────────────────────────────────────────────────────────────
+
+app = FastAPI(title="Personal RAG", version="2.0.0", lifespan=lifespan)
+
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -32,50 +71,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
-# Perplexity API config
-PERPLEXITY_API_KEY = os.getenv("PERPLEXITY_API_KEY")
-PERPLEXITY_API_URL = "https://api.perplexity.ai/chat/completions"
-PERPLEXITY_MODEL = "sonar"  # or "sonar-pro" for better quality
 
-# Pinecone config
-PINECONE_INDEX = os.getenv("PINECONE_INDEX", "personal-rag")
-
-# HF API config
-HF_API_TOKEN = os.getenv("HF_API_TOKEN")
-
-# Global retriever instance (lazy-loaded)
-retriever = None
-
-
-def get_retriever() -> PineconeRetriever:
-    """Get or initialize the Pinecone retriever."""
-    global retriever
-    if retriever is None:
-        retriever = PineconeRetriever(index_name=PINECONE_INDEX, hf_token=HF_API_TOKEN)
-        logger.info("Initialized Pinecone retriever with index: %s", PINECONE_INDEX)
-    return retriever
-
+# ── LLM Call ──────────────────────────────────────────────────────────────────
 
 def call_perplexity(system_prompt: str, user_message: str) -> str:
-    """Call Perplexity Sonar API.
-
-    Args:
-        system_prompt: System prompt/instructions.
-        user_message: User's message.
-
-    Returns:
-        Response text from Perplexity.
-
-    Raises:
-        HTTPException if API call fails.
-    """
     if not PERPLEXITY_API_KEY:
-        raise ValueError("PERPLEXITY_API_KEY environment variable is not set.")
-
-    headers = {
-        "Authorization": f"Bearer {PERPLEXITY_API_KEY}",
-        "Content-Type": "application/json",
-    }
+        raise ValueError("PERPLEXITY_API_KEY is not set.")
 
     payload = {
         "model": PERPLEXITY_MODEL,
@@ -83,25 +84,32 @@ def call_perplexity(system_prompt: str, user_message: str) -> str:
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message},
         ],
-        "temperature": 0.7,
-        "max_tokens": 1024,
+        "temperature": LLM_TEMPERATURE,
+        "max_tokens": LLM_MAX_TOKENS,
+    }
+    headers = {
+        "Authorization": f"Bearer {PERPLEXITY_API_KEY}",
+        "Content-Type": "application/json",
     }
 
     try:
-        response = requests.post(PERPLEXITY_API_URL, json=payload, headers=headers, timeout=30)
-        response.raise_for_status()
-        data = response.json()
-        return data["choices"][0]["message"]["content"]
-    except requests.exceptions.RequestException as e:
+        resp = requests.post(
+            PERPLEXITY_API_URL, json=payload, headers=headers, timeout=60
+        )
+        resp.raise_for_status()
+        return resp.json()["choices"][0]["message"]["content"]
+    except requests.RequestException as e:
         logger.error("Perplexity API error: %s", e)
-        raise HTTPException(status_code=500, detail=f"Perplexity API error: {str(e)}")
+        raise HTTPException(status_code=502, detail=f"LLM API error: {e}")
 
 
-# Request/Response models
+# ── Models ────────────────────────────────────────────────────────────────────
+
 class ChatRequest(BaseModel):
     query: str
     use_rag: bool = True
     top_k: int = 5
+    session_id: str = "default"     # conversation memory key
 
 
 class ChatResponse(BaseModel):
@@ -111,88 +119,74 @@ class ChatResponse(BaseModel):
     model: str = PERPLEXITY_MODEL
 
 
-# Routes
+# ── Routes ────────────────────────────────────────────────────────────────────
+
 @app.get("/health")
-async def health_check():
-    """Health check endpoint."""
-    return {"status": "ok", "model": PERPLEXITY_MODEL}
+async def health():
+    return {"status": "ok", "model": PERPLEXITY_MODEL, "version": "2.0.0"}
 
 
 @app.post("/chat", response_model=ChatResponse)
-async def chat(request: ChatRequest):
-    """Chat endpoint: retrieve context from Pinecone and call Perplexity Sonar.
-
-    Args:
-        request: ChatRequest with query, use_rag flag, and top_k.
-
-    Returns:
-        ChatResponse with response text and optional context used.
-    """
+async def chat(req: ChatRequest):
+    """Main chat endpoint with RAG retrieval, reranking, and conversation memory."""
     try:
-        context_used = []
+        history = _conversations[req.session_id]
+        context_used: list = []
 
-        if request.use_rag:
-            # Retrieve context from Pinecone
-            retriever_instance = get_retriever()
-            docs = retriever_instance.retrieve(request.query, top_k=request.top_k)
-            context_str = format_context_for_prompt(docs)
+        if req.use_rag:
+            retriever = get_retriever()
+            docs = retriever.retrieve(req.query, top_k=req.top_k)
             context_used = docs
-
-            # Build RAG prompt
-            system_prompt, user_message = build_rag_prompt(request.query, context_str)
+            system, user_msg = build_rag_prompt(req.query, docs, history)
         else:
-            # Simple chat without RAG
-            system_prompt, user_message = build_simple_prompt(request.query)
+            system, user_msg = build_simple_prompt(req.query, history)
 
-        # Call Perplexity Sonar
-        response_text = call_perplexity(system_prompt, user_message)
+        answer = call_perplexity(system, user_msg)
+
+        # Update conversation memory
+        history.append({"role": "user", "content": req.query})
+        history.append({"role": "assistant", "content": answer})
+
+        # Trim to max turns
+        max_msgs = MAX_CONVERSATION_TURNS * 2
+        if len(history) > max_msgs:
+            _conversations[req.session_id] = history[-max_msgs:]
 
         return ChatResponse(
-            query=request.query,
-            response=response_text,
+            query=req.query,
+            response=answer,
             context_used=context_used,
             model=PERPLEXITY_MODEL,
         )
-
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.exception("Error in /chat endpoint: %s", e)
+        logger.exception("Error in /chat: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
 @app.post("/retrieve")
-async def retrieve(request: ChatRequest):
-    """Retrieve endpoint: only return context without calling LLM."""
+async def retrieve(req: ChatRequest):
+    """Return raw retrieved + reranked chunks (no LLM call)."""
     try:
-        retriever_instance = get_retriever()
-        docs = retriever_instance.retrieve(request.query, top_k=request.top_k)
-        return {
-            "query": request.query,
-            "documents": docs,
-            "count": len(docs),
-        }
+        retriever = get_retriever()
+        docs = retriever.retrieve(req.query, top_k=req.top_k)
+        return {"query": req.query, "documents": docs, "count": len(docs)}
     except Exception as e:
-        logger.exception("Error in /retrieve endpoint: %s", e)
+        logger.exception("Error in /retrieve: %s", e)
         raise HTTPException(status_code=500, detail=str(e))
 
 
-@app.post("/query-without-rag")
-async def query_without_rag(request: ChatRequest):
-    """Query Perplexity without RAG context."""
-    try:
-        system_prompt, user_message = build_simple_prompt(request.query)
-        response_text = call_perplexity(system_prompt, user_message)
-        return ChatResponse(
-            query=request.query,
-            response=response_text,
-            model=PERPLEXITY_MODEL,
-        )
-    except Exception as e:
-        logger.exception("Error in /query-without-rag endpoint: %s", e)
-        raise HTTPException(status_code=500, detail=str(e))
+@app.post("/clear-history")
+async def clear_history(session_id: str = "default"):
+    """Clear conversation memory for a session."""
+    _conversations.pop(session_id, None)
+    return {"status": "cleared", "session_id": session_id}
 
+
+# ── Entrypoint ────────────────────────────────────────────────────────────────
 
 if __name__ == "__main__":
     import uvicorn
 
-    port = int(os.getenv("PORT", 8000))
-    uvicorn.run(app, host="0.0.0.0", port=port)
+    uvicorn.run(app, host=HOST, port=PORT)
